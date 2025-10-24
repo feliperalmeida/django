@@ -35,6 +35,7 @@ REASON_MALFORMED_REFERER = "Referer checking failed - Referer is malformed."
 REASON_INSECURE_REFERER = (
     "Referer checking failed - Referer is insecure while host is secure."
 )
+REASON_BAD_SEC_FETCH_SITE = "Sec-Fetch-Site must be 'same-origin' or 'none'."
 # The reason strings below are for passing to InvalidTokenFormat. They are
 # phrases without a subject because they can be in reference to either the CSRF
 # cookie or non-cookie token.
@@ -431,6 +432,13 @@ class CsrfViewMiddleware(MiddlewareMixin):
             # to work exactly the same (e.g. cookies are sent, etc.), but
             # before any branches that call the _reject method.
             return self._accept(request)
+
+        # If the Sec-Fetch-Site header is set, we can use it
+        # to prevent CSRF attacks.
+        if "HTTP_SEC_FETCH_SITE" in request.META:
+            if request.META["HTTP_SEC_FETCH_SITE"] in ("same-origin", "none"):
+                return self._accept(request)
+            return self._reject(request, REASON_BAD_SEC_FETCH_SITE)
 
         # Reject the request if the Origin header doesn't match an allowed
         # value.

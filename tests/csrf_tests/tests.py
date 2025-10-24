@@ -11,6 +11,7 @@ from django.middleware.csrf import (
     CSRF_SESSION_KEY,
     CSRF_TOKEN_LENGTH,
     REASON_BAD_ORIGIN,
+    REASON_BAD_SEC_FETCH_SITE,
     REASON_CSRF_TOKEN_MISSING,
     REASON_NO_CSRF_COOKIE,
     CsrfViewMiddleware,
@@ -1054,6 +1055,53 @@ class CsrfViewMiddlewareTestMixin(CsrfFunctionTestMixin):
         self.assertIsNone(response)
         self.assertEqual(mw.allowed_origins_exact, set())
         self.assertEqual(mw.allowed_origin_subdomains, {"https": [".example.com"]})
+
+    def test_sec_fetch_site_allow_same_origin(self):
+        """A POST request with Sec-Fech-Site indicating
+        the same origin is accepted."""
+        req = self._get_request(method="POST")
+        req.META["HTTP_SEC_FETCH_SITE"] = "same-origin"
+        mw = CsrfViewMiddleware(post_form_view)
+        response = mw.process_view(req, post_form_view, (), {})
+        self.assertIsNone(response)
+
+    def test_sec_fetch_site_allow_user_initiated(self):
+        """A POST request with Sec-Fech-Site indicating an user initiated
+        request is accepted."""
+        req = self._get_request(method="POST")
+        req.META["HTTP_SEC_FETCH_SITE"] = "none"
+        mw = CsrfViewMiddleware(post_form_view)
+        response = mw.process_view(req, post_form_view, (), {})
+        self.assertIsNone(response)
+
+    def test_sec_fetch_site_deny_same_site(self):
+        """A POST request with Sec-Fech-Site indicating
+        same site is rejected."""
+        req = self._get_request(method="POST")
+        req.META["HTTP_SEC_FETCH_SITE"] = "same-site"
+        mw = CsrfViewMiddleware(post_form_view)
+        with self.assertLogs("django.security.csrf", "WARNING") as cm:
+            response = mw.process_view(req, post_form_view, (), {})
+        self.assertForbiddenReason(response, cm, REASON_BAD_SEC_FETCH_SITE)
+
+    def test_sec_fetch_site_deny_cross_site(self):
+        """A POST request with a cross site Sec-Fech-Site
+        header is rejected."""
+        req = self._get_request(method="POST")
+        req.META["HTTP_SEC_FETCH_SITE"] = "cross-site"
+        mw = CsrfViewMiddleware(post_form_view)
+        with self.assertLogs("django.security.csrf", "WARNING") as cm:
+            response = mw.process_view(req, post_form_view, (), {})
+        self.assertForbiddenReason(response, cm, REASON_BAD_SEC_FETCH_SITE)
+
+    def test_sec_fetch_site_deny_invalid(self):
+        """A POST request with an invalid Sec-Fech-Site header is rejected."""
+        req = self._get_request(method="POST")
+        req.META["HTTP_SEC_FETCH_SITE"] = "invalid"
+        mw = CsrfViewMiddleware(post_form_view)
+        with self.assertLogs("django.security.csrf", "WARNING") as cm:
+            response = mw.process_view(req, post_form_view, (), {})
+        self.assertForbiddenReason(response, cm, REASON_BAD_SEC_FETCH_SITE)
 
 
 class CsrfViewMiddlewareTests(CsrfViewMiddlewareTestMixin, SimpleTestCase):
